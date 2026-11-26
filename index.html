@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>《三、麵包》AR 實境善念闖關遊戲</title>
+    <!-- 引入 Tailwind CSS 與 Google Fonts -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <!-- 引入 Tone.js 製作音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            overflow: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            background-color: #fdf6ec;
+            touch-action: none;
+        }
+
+        /* 溫馨繪本地板光格動畫 */
+        .ar-grid {
+            background-image: 
+                linear-gradient(to right, rgba(217, 119, 6, 0.16) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(244, 63, 94, 0.16) 1px, transparent 1px);
+            background-size: 44px 44px;
+            transform: perspective(500px) rotateX(60deg);
+            transform-origin: bottom center;
+            animation: gridMove 4s linear infinite;
+        }
+
+        @keyframes gridMove {
+            0% { background-position: 0 0; }
+            100% { background-position: 0 44px; }
+        }
+
+        /* 浮動動畫 */
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-10px); }
+        }
+        .animate-float {
+            animation: float 2.5s ease-in-out infinite;
+        }
+        .animate-float-delay {
+            animation: float 2.8s ease-in-out 0.8s infinite;
+        }
+
+        /* 溫馨羅盤掃描光暈 */
+        @keyframes radarSpin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .radar-sweep {
+            background: conic-gradient(from 0deg, rgba(245, 158, 11, 0.35) 0deg, transparent 95deg);
+            animation: radarSpin 3.2s linear infinite;
+        }
+
+        /* 繪本暖光瞄準框 */
+        @keyframes pulseBorder {
+            0%, 100% { border-color: rgba(245, 158, 11, 0.75); box-shadow: 0 4px 15px rgba(245, 158, 11, 0.25); }
+            50% { border-color: rgba(244, 63, 94, 0.85); box-shadow: 0 4px 22px rgba(244, 63, 94, 0.35); }
+        }
+        .ar-reticle {
+            animation: pulseBorder 2.4s infinite;
+        }
+
+        /* 麵包與愛心點擊特效 */
+        .collectible-item {
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: pointer;
+        }
+        .collectible-item:active {
+            transform: scale(0.8);
+        }
+
+        /* 課本暖陽繪本漸層背景（呼應課本粉橘與暖黃色調） */
+        .campus-bg {
+            background: linear-gradient(180deg, #ffe4e6 0%, #fef3c7 45%, #fde68a 68%, #fed7aa 100%);
+        }
+
+        /* 360 環繞世界容器平滑過渡 */
+        .panorama-layer {
+            will-change: transform;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative flex flex-col justify-between text-amber-950">
+
+    <!-- 1. 背景層：真實相機畫面 或 360° 暖陽繪本環繞場景 -->
+    <div id="ar-viewport" class="absolute inset-0 w-full h-full overflow-hidden campus-bg z-0 cursor-grab active:cursor-grabbing">
+        <!-- 相機 Video 元素 -->
+        <video id="camera-feed" autoplay playsinline muted class="hidden w-full h-full object-cover"></video>
+        
+        <!-- 360° 環繞遠景裝飾 (暖陽繪本手繪感街景) -->
+        <div id="virtual-campus" class="panorama-layer absolute top-0 left-0 w-[2400px] h-full pointer-events-none">
+            <!-- 暖陽與漂浮柔光光斑 -->
+            <div class="absolute top-[6%] left-[820px] w-44 h-44 bg-amber-200/70 rounded-full blur-2xl"></div>
+            <div class="absolute top-[10%] left-[320px] w-28 h-28 bg-rose-200/60 rounded-full blur-xl"></div>
+            <div class="absolute top-[8%] left-[1550px] w-36 h-36 bg-yellow-100/70 rounded-full blur-xl"></div>
+
+            <!-- 方位刻度標籤 -->
+            <div class="absolute top-[12%] left-[150px] text-xs font-bold text-amber-800/80 bg-white/65 px-3 py-1 rounded-full border border-amber-300/60 shadow-2xs">NW 西北・老街轉角</div>
+            <div class="absolute top-[12%] left-[750px] text-xs font-bold text-rose-700 bg-white/75 px-3 py-1 rounded-full border border-rose-300/70 shadow-2xs">N 正北・幸福麵包坊</div>
+            <div class="absolute top-[12%] left-[1350px] text-xs font-bold text-emerald-800/80 bg-white/65 px-3 py-1 rounded-full border border-emerald-300/60 shadow-2xs">NE 東北・暖陽公園</div>
+            <div class="absolute top-[12%] left-[1950px] text-xs font-bold text-rose-800/80 bg-white/65 px-3 py-1 rounded-full border border-rose-300/60 shadow-2xs">E 正東・善念心願樹</div>
+
+            <!-- 建築 1：溫馨老街小屋 -->
+            <div class="absolute top-[20%] left-[120px] w-56 h-44 bg-orange-100/85 rounded-t-3xl border-2 border-amber-300/80 p-3 flex flex-col justify-between shadow-sm">
+                <div class="grid grid-cols-3 gap-2 h-24">
+                    <div class="bg-amber-200/80 rounded-lg border border-amber-300/60"></div>
+                    <div class="bg-rose-100/80 rounded-lg border border-rose-200/60"></div>
+                    <div class="bg-amber-200/80 rounded-lg border border-amber-300/60"></div>
+                    <div class="bg-rose-100/80 rounded-lg border border-rose-200/60"></div>
+                    <div class="bg-amber-200/80 rounded-lg border border-amber-300/60"></div>
+                    <div class="bg-rose-100/80 rounded-lg border border-rose-200/60"></div>
+                </div>
+                <div class="h-10 bg-amber-200/70 rounded-xl border border-amber-300/50"></div>
+            </div>
+
+            <!-- 建築 2：麵包店招牌與暖色烘焙櫥窗 (呼應課本麵包架) -->
+            <div class="absolute top-[18%] left-[710px] w-76 h-48 bg-amber-50/90 rounded-t-3xl border-2 border-amber-400/80 p-3 flex flex-col items-center shadow-md">
+                <div class="bg-gradient-to-r from-amber-500 to-orange-400 text-white font-black text-xs px-4 py-1 rounded-full mb-3 shadow-xs">🥖 剛出爐・幸福手作麵包坊</div>
+                <div class="w-full h-24 bg-amber-100/90 rounded-2xl border-2 border-amber-300/70 flex items-center justify-around px-3 shadow-inner">
+                    <span class="text-2xl">🥐</span>
+                    <span class="text-2xl">🍞</span>
+                    <span class="text-2xl">🥨</span>
+                    <span class="text-2xl">🥯</span>
+                </div>
+            </div>
+
+            <!-- 建築 3：公園綠樹與木頭長椅 -->
+            <div class="absolute top-[21%] left-[1320px] w-40 h-40 bg-emerald-300/60 rounded-full border-2 border-emerald-400/40"></div>
+            <div class="absolute top-[25%] left-[1420px] w-32 h-32 bg-lime-300/60 rounded-full border-2 border-lime-400/40"></div>
+            <div class="absolute top-[37%] left-[1360px] w-44 h-11 bg-amber-700/70 rounded-xl border-2 border-amber-800/40 shadow-xs"></div>
+
+            <!-- 建築 4：課本第18頁「雙手捧起愛心大樹」意象 -->
+            <div class="absolute top-[19%] left-[1920px] w-48 h-48 bg-rose-100/80 rounded-full border-2 border-rose-300/70 flex flex-col items-center justify-center shadow-sm">
+                <span class="text-5xl">🌳</span>
+                <span class="text-xs font-bold text-rose-600 mt-1">❤️ 善念成林 ❤️</span>
+            </div>
+        </div>
+
+        <!-- 暖色繪本地板網格 -->
+        <div id="ar-floor-grid" class="absolute bottom-0 left-[-25%] w-[150%] h-[55%] ar-grid pointer-events-none"></div>
+    </div>
+
+    <!-- 2. 頂部 HUD 狀態列 (奶油繪本卡片風格) -->
+    <header class="relative z-20 p-3 sm:p-4 flex justify-between items-start bg-gradient-to-b from-amber-100/80 to-transparent pointer-events-none">
+        <!-- 左上：角色頭像與希望能量條 -->
+        <div class="pointer-events-auto flex items-center gap-2.5 bg-white/90 border-2 border-amber-300 rounded-2xl p-2 pr-4 backdrop-blur-md shadow-md">
+            <div class="w-11 h-11 rounded-full bg-amber-100 border-2 border-amber-400 flex items-center justify-center overflow-hidden shrink-0">
+                <svg viewBox="0 0 100 100" class="w-10 h-10">
+                    <circle cx="50" cy="55" r="35" fill="#fde68a"/>
+                    <path d="M15 50 Q20 15 50 15 Q80 15 85 50 Q75 35 50 40 Q25 35 15 50 Z" fill="#9ca3af"/>
+                    <circle cx="38" cy="55" r="4" fill="#1f2937"/>
+                    <circle cx="62" cy="55" r="4" fill="#1f2937"/>
+                    <path id="hud-mouth" d="M42 70 Q50 65 58 70" stroke="#991b1b" stroke-width="3" fill="none" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div>
+                <div class="flex items-center gap-1.5">
+                    <span id="hud-player-name" class="text-xs font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full border border-rose-200">義・善念小使者</span>
+                    <span id="stage-badge" class="text-xs font-black text-amber-700">關卡 1/3</span>
+                </div>
+                <div class="w-24 sm:w-32 h-2.5 bg-amber-100 rounded-full mt-1.5 overflow-hidden border border-amber-300">
+                    <div id="hope-bar" class="h-full bg-gradient-to-r from-rose-400 via-amber-400 to-emerald-400 transition-all duration-500" style="width: 30%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右上：資源計數器 & 相機切換 -->
+        <div class="pointer-events-auto flex flex-col items-end gap-2">
+            <div class="flex items-center gap-2 bg-white/90 border-2 border-amber-300 rounded-2xl px-3.5 py-2 backdrop-blur-md shadow-md">
+                <div class="flex items-center gap-1">
+                    <span class="text-lg">❤️</span>
+                    <span id="heart-count" class="font-black text-rose-500 text-base sm:text-lg">0</span>
+                </div>
+                <div class="w-[1px] h-4 bg-amber-200"></div>
+                <div class="flex items-center gap-1">
+                    <span class="text-lg">🥖</span>
+                    <span id="bread-count" class="font-black text-amber-600 text-base sm:text-lg">0</span>
+                </div>
+            </div>
+            <button id="toggle-camera-btn" onclick="toggleCamera()" class="text-xs bg-amber-500 hover:bg-amber-400 active:scale-95 text-white font-bold px-3 py-1.5 rounded-full border-2 border-white shadow-md flex items-center gap-1 transition">
+                <span>📷</span> <span id="cam-btn-text">開啟實境鏡頭</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 3. 任務目標與環繞視角提示框 (繪本捲軸卡片) -->
+    <div class="relative z-20 px-4 mt-1 flex flex-col items-center pointer-events-none">
+        <div class="w-full max-w-md bg-white/92 border-2 border-rose-300 rounded-2xl p-2.5 sm:p-3 text-center backdrop-blur-md shadow-lg">
+            <div class="flex items-center justify-between text-xs font-bold text-rose-600 mb-1 px-1">
+                <span id="mission-title">【第一關：環繞探索與溫飽】</span>
+                <span id="compass-angle" class="bg-amber-100 px-2.5 py-0.5 rounded-full text-amber-800 border border-amber-300">方位 0° (正北)</span>
+            </div>
+            <p class="text-xs sm:text-sm font-bold text-amber-950 leading-snug" id="mission-desc">
+                左右滑動畫面環顧四周！收集散落的 <span class="text-amber-600 underline decoration-amber-400">3個麵包</span> 與 <span class="text-rose-500 underline decoration-rose-300">3顆愛心</span>！
+            </p>
+        </div>
+    </div>
+
+    <!-- 4. 360° 環繞 AR 互動主舞台 -->
+    <main id="ar-stage" class="relative z-10 flex-1 w-full overflow-hidden">
+        
+        <!-- 左右快速轉向按鈕 (溫潤木質圓角按鈕) -->
+        <button onclick="rotateView(-120)" class="fixed left-2 top-1/2 -translate-y-1/2 z-30 w-10 h-14 rounded-2xl bg-white/85 hover:bg-amber-100 border-2 border-amber-300 text-amber-700 font-black flex items-center justify-center shadow-md active:scale-90 transition" title="向左環顧">
+            ◀
+        </button>
+        <button onclick="rotateView(120)" class="fixed right-2 top-1/2 -translate-y-1/2 z-30 w-10 h-14 rounded-2xl bg-white/85 hover:bg-amber-100 border-2 border-amber-300 text-amber-700 font-black flex items-center justify-center shadow-md active:scale-90 transition" title="向右環顧">
+            ▶
+        </button>
+
+        <!-- 360° 環繞世界物件層 -->
+        <div id="ar-world-container" class="panorama-layer relative w-[2400px] h-full">
+            
+            <!-- 動態生成的漂浮收集物容器 -->
+            <div id="collectibles-layer" class="absolute inset-0"></div>
+
+            <!-- 角色 1：阿蒼 (位於 x = 650px) -->
+            <div id="acang-container" style="left: 650px;" onclick="interactAcang()" class="absolute bottom-6 flex flex-col items-center cursor-pointer group transition-transform hover:scale-105 active:scale-95">
+                <!-- 對話氣泡 -->
+                <div id="acang-bubble" class="mb-2 max-w-[205px] text-center bg-white text-amber-950 font-bold text-xs sm:text-sm px-3.5 py-2 rounded-2xl shadow-md border-2 border-rose-300 relative animate-bounce">
+                    肚子好餓…我該怎麼辦？
+                    <div class="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3 h-3 bg-white border-r-2 border-b-2 border-rose-300 rotate-45"></div>
+                </div>
+
+                <!-- 阿蒼全身 SVG 插畫 -->
+                <div class="w-32 h-44 sm:w-36 sm:h-48 relative drop-shadow-[0_8px_12px_rgba(120,53,15,0.28)]">
+                    <svg viewBox="0 0 160 220" class="w-full h-full">
+                        <ellipse cx="80" cy="206" rx="44" ry="8" fill="rgba(120,53,15,0.18)"/>
+                        <ellipse cx="62" cy="205" rx="16" ry="7" fill="#4b5563"/>
+                        <ellipse cx="98" cy="205" rx="16" ry="7" fill="#4b5563"/>
+                        <path d="M52 145 L50 202 L72 202 L80 165 L88 202 L110 202 L108 145 Z" fill="#4b5563"/>
+                        <path d="M45 95 Q80 88 115 95 L122 148 Q80 155 38 148 Z" fill="#fcd34d" stroke="#d97706" stroke-width="2"/>
+                        <path d="M45 100 Q30 125 65 132" stroke="#fde68a" stroke-width="12" stroke-linecap="round" fill="none"/>
+                        <path d="M115 100 Q130 125 95 132" stroke="#fde68a" stroke-width="12" stroke-linecap="round" fill="none"/>
+                        <circle cx="80" cy="58" r="38" fill="#fde68a" stroke="#d97706" stroke-width="2"/>
+                        <path d="M42 52 Q42 15 80 15 Q118 15 118 52 Q105 35 80 40 Q55 35 42 52 Z" fill="#9ca3af" stroke="#6b7280" stroke-width="2"/>
+                        <g id="acang-face-sad">
+                            <circle cx="66" cy="58" r="4.5" fill="#1f2937"/>
+                            <circle cx="94" cy="58" r="4.5" fill="#1f2937"/>
+                            <path d="M58 48 L72 52" stroke="#4b5563" stroke-width="2.5" stroke-linecap="round"/>
+                            <path d="M102 48 L88 52" stroke="#4b5563" stroke-width="2.5" stroke-linecap="round"/>
+                            <path d="M70 76 Q80 68 90 76" stroke="#991b1b" stroke-width="3" fill="none" stroke-linecap="round"/>
+                        </g>
+                        <g id="acang-face-happy" class="hidden">
+                            <path d="M60 58 Q66 50 72 58" stroke="#1f2937" stroke-width="3" fill="none" stroke-linecap="round"/>
+                            <path d="M88 58 Q94 50 100 58" stroke="#1f2937" stroke-width="3" fill="none" stroke-linecap="round"/>
+                            <path d="M68 72 Q80 84 92 72 Z" fill="#ef4444"/>
+                            <circle cx="56" cy="66" r="5" fill="#fca5a5" opacity="0.75"/>
+                            <circle cx="104" cy="66" r="5" fill="#fca5a5" opacity="0.75"/>
+                        </g>
+                        <path id="acang-heart" class="hidden" d="M80 138 C80 138 62 125 62 115 C62 108 70 105 80 113 C90 105 98 108 98 115 C98 125 80 138 80 138 Z" fill="#f43f5e"/>
+                    </svg>
+                </div>
+
+                <!-- 互動標籤 -->
+                <div id="acang-tag" class="mt-1 bg-rose-500 border-2 border-white text-white text-xs font-bold px-3.5 py-1 rounded-full shadow-md group-hover:bg-rose-600 transition">
+                    [點擊] 關心阿蒼
+                </div>
+            </div>
+
+            <!-- 角色 2：麵包店老闆 (位於 x = 920px) -->
+            <div id="baker-container" style="left: 920px;" onclick="interactBaker()" class="absolute bottom-6 flex flex-col items-center cursor-pointer group transition-transform hover:scale-105 active:scale-95">
+                <!-- 對話氣泡 -->
+                <div id="baker-bubble" class="mb-2 max-w-[205px] text-center bg-amber-50 text-amber-950 font-bold text-xs sm:text-sm px-3.5 py-2 rounded-2xl shadow-md border-2 border-amber-400 relative">
+                    剛出爐的麵包！需要幫忙嗎？
+                    <div class="absolute -bottom-2 left-1/2 -translate-x-1/2 w-3 h-3 bg-amber-50 border-r-2 border-b-2 border-amber-400 rotate-45"></div>
+                </div>
+
+                <!-- 麵包老闆全身 SVG 插畫 -->
+                <div class="w-32 h-44 sm:w-36 sm:h-48 relative drop-shadow-[0_8px_12px_rgba(120,53,15,0.28)]">
+                    <svg viewBox="0 0 160 220" class="w-full h-full">
+                        <ellipse cx="80" cy="206" rx="44" ry="8" fill="rgba(120,53,15,0.18)"/>
+                        <ellipse cx="64" cy="205" rx="15" ry="7" fill="#78350f"/>
+                        <ellipse cx="96" cy="205" rx="15" ry="7" fill="#78350f"/>
+                        <path d="M54 145 L52 202 L74 202 L80 165 L86 202 L108 202 L106 145 Z" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.5"/>
+                        <path d="M46 95 Q80 88 114 95 L120 148 Q80 155 40 148 Z" fill="#ffffff"/>
+                        <path d="M54 102 L106 102 L112 175 L48 175 Z" fill="#92400e" stroke="#451a03" stroke-width="2"/>
+                        <circle cx="80" cy="58" r="36" fill="#fde68a" stroke="#d97706" stroke-width="2"/>
+                        <path d="M44 48 Q44 16 80 16 Q116 16 116 48 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+                        <path d="M114 42 L128 36 L122 50 Z" fill="#ffffff"/>
+                        <path d="M60 56 Q66 48 72 56" stroke="#1f2937" stroke-width="3" fill="none" stroke-linecap="round"/>
+                        <path d="M88 56 Q94 48 100 56" stroke="#1f2937" stroke-width="3" fill="none" stroke-linecap="round"/>
+                        <path d="M70 70 Q80 82 90 70 Z" fill="#ef4444"/>
+                        <ellipse cx="80" cy="135" rx="26" ry="12" fill="#f59e0b" stroke="#b45309" stroke-width="2"/>
+                        <path d="M68 128 L72 136 M80 126 L80 136 M92 128 L88 136" stroke="#78350f" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                </div>
+
+                <!-- 互動標籤 -->
+                <div id="baker-tag" class="mt-1 bg-amber-500 border-2 border-white text-white text-xs font-bold px-3.5 py-1 rounded-full shadow-md group-hover:bg-amber-600 transition">
+                    [點擊] 與老闆對話
+                </div>
+            </div>
+
+            <!-- 環繞場景彩蛋互動點 (暖陽繪本徽章風格) -->
+            <div style="left: 220px;" onclick="triggerSideHint('stick')" class="absolute bottom-14 flex flex-col items-center cursor-pointer animate-float">
+                <div class="w-14 h-14 rounded-full bg-amber-100 border-3 border-amber-400 flex items-center justify-center text-2xl shadow-md">🪵</div>
+                <span class="mt-1 text-[11px] font-bold bg-white/95 px-2.5 py-0.5 rounded-full border border-amber-300 text-amber-900 shadow-2xs">地上的木棍</span>
+            </div>
+
+            <div style="left: 1450px;" onclick="triggerSideHint('tree')" class="absolute bottom-14 flex flex-col items-center cursor-pointer animate-float-delay">
+                <div class="w-16 h-16 rounded-full bg-emerald-100 border-3 border-emerald-400 flex items-center justify-center text-3xl shadow-md">🌳</div>
+                <span class="mt-1 text-[11px] font-bold bg-white/95 px-2.5 py-0.5 rounded-full border border-emerald-300 text-emerald-900 shadow-2xs">善念心願樹</span>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- 5. 底部 AR 操控與溫馨方位羅盤列 -->
+    <footer class="relative z-20 p-3 sm:p-4 flex items-end justify-between bg-gradient-to-t from-amber-100/90 via-amber-50/50 to-transparent pointer-events-none">
+        
+        <!-- 左下：溫馨善念羅盤 (Radar) -->
+        <div class="pointer-events-auto relative w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/90 border-3 border-amber-400 overflow-hidden shadow-lg shrink-0">
+            <div class="absolute inset-2 rounded-full border border-amber-300/70"></div>
+            <div class="absolute inset-5 rounded-full border border-amber-300/70"></div>
+            <div class="absolute top-1/2 left-0 w-full h-[1px] bg-amber-300/60"></div>
+            <div class="absolute left-1/2 top-0 w-[1px] h-full bg-amber-300/60"></div>
+            
+            <!-- 玩家視野扇形區 -->
+            <div id="radar-fov" class="absolute inset-0 origin-center transition-transform duration-75" style="transform: rotate(0deg);">
+                <div class="w-full h-full" style="background: conic-gradient(from -30deg, rgba(244, 63, 94, 0.25) 0deg, rgba(244, 63, 94, 0.25) 60deg, transparent 60deg);"></div>
+            </div>
+            
+            <!-- 旋轉掃描光束 -->
+            <div class="absolute inset-0 radar-sweep rounded-full"></div>
+            
+            <!-- 羅盤指示點 -->
+            <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 bg-amber-600 rounded-full shadow"></div>
+            <div class="absolute top-4 left-1/2 -translate-x-1/2 w-2 h-2 bg-amber-500 rounded-full animate-ping" title="阿蒼與老闆"></div>
+            <div class="absolute bottom-5 left-5 w-2 h-2 bg-rose-500 rounded-full" title="散落道具"></div>
+            <div class="absolute top-8 right-4 w-2 h-2 bg-emerald-500 rounded-full" title="善念樹"></div>
+        </div>
+
+        <!-- 中央：繪本溫馨掃描框 -->
+        <div class="pointer-events-auto flex flex-col items-center mb-1">
+            <div class="text-xs font-bold text-amber-800 mb-1.5 bg-white/90 px-3 py-0.5 rounded-full border border-amber-300 shadow-2xs" id="distance-indicator">
+                ⇄ 左右拖曳畫面可 360° 環顧四周
+            </div>
+            <div class="w-40 sm:w-48 h-14 sm:h-16 rounded-2xl border-2 ar-reticle bg-white/85 backdrop-blur-xs flex flex-col items-center justify-center relative">
+                <div class="absolute -top-1 -left-1 w-3 h-3 border-t-4 border-l-4 border-rose-400 rounded-tl-xs"></div>
+                <div class="absolute -top-1 -right-1 w-3 h-3 border-t-4 border-r-4 border-rose-400 rounded-tr-xs"></div>
+                <div class="absolute -bottom-1 -left-1 w-3 h-3 border-b-4 border-l-4 border-rose-400 rounded-bl-xs"></div>
+                <div class="absolute -bottom-1 -right-1 w-3 h-3 border-b-4 border-r-4 border-rose-400 rounded-br-xs"></div>
+                
+                <span class="text-xs sm:text-sm font-black tracking-wider text-amber-800" id="lock-status">溫馨探索中 ✨</span>
+                <span class="text-[10px] font-bold text-rose-500">點擊角色開啟課文題目</span>
+            </div>
+        </div>
+
+        <!-- 右下：課文回顧 & 截圖留念 -->
+        <div class="pointer-events-auto flex gap-2 shrink-0">
+            <button onclick="openStoryModal()" class="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-amber-500 hover:bg-amber-400 active:scale-90 border-2 border-white text-white flex flex-col items-center justify-center shadow-md transition" title="課文回顧">
+                <span class="text-base sm:text-lg leading-none">📖</span>
+                <span class="text-[9px] font-bold mt-0.5">課文</span>
+            </button>
+            <button onclick="captureScreen()" class="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-rose-500 hover:bg-rose-400 active:scale-90 border-2 border-white text-white flex flex-col items-center justify-center shadow-md transition" title="拍照留念">
+                <span class="text-base sm:text-lg leading-none">📸</span>
+                <span class="text-[9px] font-bold mt-0.5">拍照</span>
+            </button>
+        </div>
+    </footer>
+
+    <!-- 6. 跳出式「課文情境問答對話框」(溫馨繪本卡片風格) -->
+    <div id="quiz-modal" class="hidden fixed inset-0 z-50 bg-amber-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="w-full max-w-lg bg-[#fffdf9] border-4 border-amber-300 rounded-3xl p-5 sm:p-6 shadow-2xl relative">
+            <!-- 角色頭像標籤 -->
+            <div class="flex items-center gap-3 mb-4 pb-3 border-b-2 border-amber-100">
+                <div id="quiz-avatar" class="w-12 h-12 rounded-full bg-amber-100 border-2 border-amber-400 flex items-center justify-center text-2xl shrink-0 shadow-xs">
+                    🧑‍🍳
+                </div>
+                <div>
+                    <span id="quiz-speaker" class="text-xs font-bold bg-rose-100 text-rose-700 px-2.5 py-0.5 rounded-full">課文情境考驗</span>
+                    <h3 id="quiz-stage-label" class="text-base sm:text-lg font-black text-amber-900 mt-0.5">第一關：理解阿蒼的處境</h3>
+                </div>
+            </div>
+
+            <!-- 題目敘述 -->
+            <p id="quiz-question" class="text-sm sm:text-base font-bold text-amber-950 leading-relaxed mb-4 bg-amber-50/90 p-3.5 rounded-2xl border-2 border-amber-200/80">
+                題目載入中...
+            </p>
+
+            <!-- 選項按鈕列表 -->
+            <div id="quiz-options" class="flex flex-col gap-2.5 mb-3">
+                <!-- 由 JS 動態生成選項 -->
+            </div>
+
+            <!-- 答題回饋提示區 -->
+            <div id="quiz-feedback" class="hidden text-xs sm:text-sm font-bold p-3 rounded-xl text-center"></div>
+        </div>
+    </div>
+
+    <!-- 7. 遊戲開始 / 劇情對話 / 通關 彈出視窗 (溫馨繪本風格) -->
+    <div id="game-modal" class="fixed inset-0 z-50 bg-amber-950/55 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-[#fffdf9] border-4 border-rose-300 rounded-3xl p-6 text-center shadow-2xl">
+            <div id="modal-icon" class="text-5xl mb-3 animate-bounce">🥖</div>
+            <h2 id="modal-title" class="text-xl sm:text-2xl font-black text-amber-900 mb-2">《三、麵包》溫馨實境闖關</h2>
+            <p id="modal-text" class="text-sm sm:text-base text-amber-800 font-medium leading-relaxed mb-4">
+                歡迎來到暖陽繪本探索空間！<br>
+                請<span class="text-amber-600 font-bold">左右滑動畫面</span>環顧四周，收集散落的麵包與愛心，並點擊阿蒼與老闆回答<span class="text-rose-600 font-bold">課文情境題目</span>，陪伴阿蒼重拾希望！
+            </p>
+            
+            <!-- 玩家姓名輸入框 (僅在遊戲開始畫面顯示) -->
+            <div id="name-input-box" class="mb-5 text-left bg-amber-50/90 p-3.5 rounded-2xl border-2 border-amber-200">
+                <label for="player-name-input" class="block text-xs font-black text-amber-800 mb-1.5">
+                    ✏️ 請輸入你的姓名或暱稱：
+                </label>
+                <input 
+                    type="text" 
+                    id="player-name-input" 
+                    maxlength="12" 
+                    placeholder="例如：王小明、善念小天使..." 
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-amber-300 focus:border-rose-400 focus:outline-none text-amber-950 font-bold text-sm shadow-2xs transition"
+                    onkeydown="if(event.key === 'Enter') startGame()"
+                />
+            </div>
+
+            <button id="modal-btn" onclick="startGame()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white font-black text-base sm:text-lg shadow-lg active:scale-95 transition">
+                開始溫馨探索之旅
+            </button>
+        </div>
+    </div>
+
+    <!-- 8. 頂部浮動通知 Toast -->
+    <div id="toast-msg" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 bg-white/95 border-2 border-amber-400 text-amber-900 font-bold text-sm px-4 py-2.5 rounded-full shadow-xl whitespace-nowrap">
+        提示訊息
+    </div>
+
+    <script>
+        // --- 遊戲狀態與 360° 環繞視角管理 ---
+        const state = {
+            playerName: "善念小使者",
+            stage: 1,
+            hearts: 0,
+            breads: 0,
+            hope: 30,
+            cameraActive: false,
+            stream: null,
+            stage1Collected: { bread: 0, heart: 0 },
+            stage3BreadGiven: false,
+            worldWidth: 2400,
+            panX: -520,
+            isDragging: false,
+            startX: 0
+        };
+
+        // --- 課文情境題庫 ---
+        const quizBank = {
+            stage1: {
+                avatar: "👴",
+                speaker: "阿蒼的困境・課文理解",
+                stageLabel: "第一關情境題",
+                question: "課文中，阿蒼為什麼會意志消沉、每天在街上遊蕩，過著有一餐沒一餐的生活？",
+                options: [
+                    { text: "A. 因為他喜歡到處旅行流浪", correct: false, hint: "不對喔！再回想一下課文第一段提到的家庭變故。" },
+                    { text: "B. 因為老婆生病過世，他每天借酒澆愁而被老闆解雇", correct: true, hint: "答對了！失去親人的打擊讓阿蒼一蹶不振。" },
+                    { text: "C. 因為他把所有的錢都拿去買麵包了", correct: false, hint: "不是喔，阿蒼這時連買麵包的錢都沒有呢！" }
+                ]
+            },
+            stage2: {
+                avatar: "😇",
+                speaker: "內心的善惡交戰・課文理解",
+                stageLabel: "第二關情境題",
+                question: "當阿蒼看到剛出爐的麵包、思考「要乞討還是用搶的」並撿起木棍時，發生了什麼事讓他鬆開了手？",
+                options: [
+                    { text: "A. 麵包店老闆笑咪咪地主動遞了一個大麵包給他", correct: true, hint: "太棒了！老闆的善舉化解了阿蒼心中的惡念，讓他又驚又喜！" },
+                    { text: "B. 警察剛好經過把他趕走了", correct: false, hint: "不是喔！是麵包店老闆的溫暖舉動感動了他。" },
+                    { text: "C. 麵包店剛好打烊關門了", correct: false, hint: "再想想看，老闆其實早就注意到飢餓的阿蒼了！" }
+                ]
+            },
+            stage3: {
+                avatar: "🥖",
+                speaker: "感恩與振作・課文主旨",
+                stageLabel: "第三關情境題",
+                question: "受到老闆連續幾天的慷慨幫助後，阿蒼最後轉身走回麵包店，激動地對老闆說了什麼？",
+                options: [
+                    { text: "A. 「老闆，請你以後每天都免費送我十個麵包！」", correct: false, hint: "阿蒼覺得很慚愧，不會這樣貪心要求喔！" },
+                    { text: "B. 「我決定去好好找份工作，以後每天都來向您買麵包！」", correct: true, hint: "完全正確！阿蒼決定振作起來、靠自己努力，實踐「存善念、說善言、行善事」！" },
+                    { text: "C. 「我要離開這個城市，再也不回來了。」", correct: false, hint: "不對喔，阿蒼決定重新站起來面對未來！" }
+                ]
+            },
+            sideStick: {
+                avatar: "🪵",
+                speaker: "場景線索・木棍的意義",
+                stageLabel: "環繞探索彩蛋題",
+                question: "課文中，阿蒼撿起木棍又鬆開手，象徵著他內心哪兩種念頭的轉變？",
+                options: [
+                    { text: "A. 從「想用搶的貪念」轉變為「被善意感動的感恩之心」", correct: true, hint: "觀察真敏銳！獎勵你 1 顆善念愛心！" },
+                    { text: "B. 想拿木棍幫忙打掃麵包店門口", correct: false, hint: "他一開始是因為太餓而動了歪腦筋喔！" }
+                ]
+            },
+            sideTree: {
+                avatar: "🌳",
+                speaker: "場景線索・善念心願樹",
+                stageLabel: "環繞探索彩蛋題",
+                question: "課文第 21 頁最後總結了哪六個字（三句話），提醒我們在生活中實踐善行？",
+                options: [
+                    { text: "A. 存善念、說善言、行善事", correct: true, hint: "答對了！你把課文核心精神記得很牢喔！獎勵 1 顆愛心！" },
+                    { text: "B. 多吃飯、多睡覺、多運動", correct: false, hint: "這是健康好習慣，但不是這篇課文的中心主旨喔！" }
+                ]
+            }
+        };
+
+        // --- 360° 環繞視角更新與手勢控制 ---
+        function updatePanoramaPosition() {
+            const world = document.getElementById('ar-world-container');
+            const campus = document.getElementById('virtual-campus');
+            const viewW = window.innerWidth;
+            const maxPan = 0;
+            const minPan = -(state.worldWidth - viewW);
+
+            if (state.panX > maxPan) state.panX = maxPan;
+            if (state.panX < minPan) state.panX = minPan;
+
+            world.style.transform = `translateX(${state.panX}px)`;
+            campus.style.transform = `translateX(${state.panX * 0.85}px)`;
+
+            const progress = Math.abs(state.panX) / Math.max(1, (state.worldWidth - viewW));
+            const angle = Math.round((progress - 0.35) * 180);
+            const dirText = angle < -25 ? "西北方" : angle > 25 ? "東北方" : "正北方";
+            document.getElementById('compass-angle').textContent = `方位 ${angle}° (${dirText})`;
+            document.getElementById('radar-fov').style.transform = `rotate(${angle}deg)`;
+        }
+
+        function rotateView(delta) {
+            playSound('click');
+            state.panX -= delta;
+            updatePanoramaPosition();
+        }
+
+        function initPanoramaControls() {
+            const stage = document.getElementById('ar-stage');
+            const viewport = document.getElementById('ar-viewport');
+
+            const onStart = (clientX) => {
+                state.isDragging = true;
+                state.startX = clientX - state.panX;
+            };
+
+            const onMove = (clientX) => {
+                if (!state.isDragging) return;
+                state.panX = clientX - state.startX;
+                updatePanoramaPosition();
+            };
+
+            const onEnd = () => {
+                state.isDragging = false;
+            };
+
+            [stage, viewport].forEach(el => {
+                el.addEventListener('mousedown', e => onStart(e.clientX));
+                el.addEventListener('touchstart', e => onStart(e.touches[0].clientX), { passive: true });
+            });
+
+            window.addEventListener('mousemove', e => onMove(e.clientX));
+            window.addEventListener('touchmove', e => onMove(e.touches[0].clientX), { passive: true });
+            window.addEventListener('mouseup', onEnd);
+            window.addEventListener('touchend', onEnd);
+        }
+
+        // --- 音效系統 ---
+        let synth;
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                synth.volume.value = -8;
+            }
+        }
+
+        function playSound(type) {
+            try {
+                initAudio();
+                if (!synth) return;
+                if (Tone.context.state !== 'running') Tone.start();
+
+                if (type === 'collect') {
+                    synth.triggerAttackRelease(["C5", "E5", "G5"], "16n");
+                } else if (type === 'success') {
+                    synth.triggerAttackRelease(["C5", "E5", "G5", "C6"], "8n");
+                } else if (type === 'warn') {
+                    synth.triggerAttackRelease(["C3", "F#3"], "8n");
+                } else if (type === 'click') {
+                    synth.triggerAttackRelease("G4", "32n");
+                }
+            } catch (e) {
+                console.log("Audio skipped:", e);
+            }
+        }
+
+        // --- Toast 提示框 (溫馨繪本樣式) ---
+        let toastTimeout;
+        function showToast(msg, isWarning = false) {
+            const toast = document.getElementById('toast-msg');
+            toast.textContent = msg;
+            toast.className = `fixed top-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none transition-all duration-300 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-full shadow-xl ${
+                isWarning 
+                ? 'bg-rose-50/95 border-2 border-rose-400 text-rose-800' 
+                : 'bg-white/95 border-2 border-amber-400 text-amber-900'
+            }`;
+            toast.style.opacity = '1';
+            toast.style.transform = 'translate(-50%, 0px)';
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translate(-50%, -10px)';
+            }, 2600);
+        }
+
+        // --- 跳出「課文情境問答對話框」 (溫馨繪本選項樣式) ---
+        function openQuizDialog(quizKey, onPassCallback) {
+            playSound('click');
+            const data = quizBank[quizKey];
+            if (!data) return;
+
+            const modal = document.getElementById('quiz-modal');
+            const feedback = document.getElementById('quiz-feedback');
+            const optionsContainer = document.getElementById('quiz-options');
+
+            document.getElementById('quiz-avatar').textContent = data.avatar;
+            document.getElementById('quiz-speaker').textContent = data.speaker;
+            document.getElementById('quiz-stage-label').textContent = data.stageLabel;
+            document.getElementById('quiz-question').textContent = data.question;
+            
+            feedback.classList.add('hidden');
+            optionsContainer.innerHTML = '';
+
+            data.options.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = "w-full text-left p-3.5 rounded-2xl bg-white hover:bg-amber-50 border-2 border-amber-200 hover:border-amber-400 text-xs sm:text-sm font-bold text-amber-950 transition active:scale-98 shadow-xs";
+                btn.textContent = opt.text;
+
+                btn.onclick = () => {
+                    if (opt.correct) {
+                        playSound('success');
+                        btn.className = "w-full text-left p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-xs sm:text-sm font-bold text-emerald-900 shadow-sm";
+                        feedback.textContent = `✅ ${opt.hint}`;
+                        feedback.className = "mt-2 text-xs sm:text-sm font-bold p-3 rounded-xl text-center bg-emerald-50 border-2 border-emerald-300 text-emerald-800 block";
+                        
+                        Array.from(optionsContainer.children).forEach(b => b.disabled = true);
+
+                        setTimeout(() => {
+                            modal.classList.add('hidden');
+                            if (onPassCallback) onPassCallback();
+                        }, 1400);
+                    } else {
+                        playSound('warn');
+                        btn.className = "w-full text-left p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs sm:text-sm font-bold text-rose-800 opacity-80";
+                        feedback.textContent = `❌ ${opt.hint}`;
+                        feedback.className = "mt-2 text-xs sm:text-sm font-bold p-3 rounded-xl text-center bg-rose-50 border-2 border-rose-300 text-rose-800 block";
+                    }
+                };
+
+                optionsContainer.appendChild(btn);
+            });
+
+            modal.classList.remove('hidden');
+        }
+
+        // --- 相機開關控制 ---
+        async function toggleCamera() {
+            playSound('click');
+            const video = document.getElementById('camera-feed');
+            const virtualCampus = document.getElementById('virtual-campus');
+            const btnText = document.getElementById('cam-btn-text');
+
+            if (!state.cameraActive) {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ 
+                        video: { facingMode: 'environment' }, 
+                        audio: false 
+                    });
+                    video.srcObject = stream;
+                    video.classList.remove('hidden');
+                    virtualCampus.classList.add('hidden');
+                    state.stream = stream;
+                    state.cameraActive = true;
+                    btnText.textContent = "切換暖陽繪本";
+                    showToast("📷 已啟動 AR 實境鏡頭！");
+                } catch (err) {
+                    showToast("⚠️ 無法存取相機，已維持「360° 暖陽繪本環景」", true);
+                }
+            } else {
+                if (state.stream) {
+                    state.stream.getTracks().forEach(track => track.stop());
+                }
+                video.classList.add('hidden');
+                virtualCampus.classList.remove('hidden');
+                state.cameraActive = false;
+                btnText.textContent = "開啟實境鏡頭";
+                showToast("🏫 已切換回 360° 暖陽繪本環景");
+            }
+        }
+
+        // --- 更新 HUD 數據 ---
+        function updateHUD() {
+            document.getElementById('heart-count').textContent = state.hearts;
+            document.getElementById('bread-count').textContent = state.breads;
+            document.getElementById('hope-bar').style.width = `${Math.min(100, state.hope)}%`;
+            document.getElementById('stage-badge').textContent = `關卡 ${state.stage}/3`;
+        }
+
+        // --- 生成 360° 環繞空間中的漂浮收集物 (暖光奶油球風格) ---
+        function spawnCollectibles(breadNum, heartNum) {
+            const layer = document.getElementById('collectibles-layer');
+            layer.innerHTML = '';
+
+            const items = [];
+            for (let i = 0; i < breadNum; i++) items.push({ type: 'bread', icon: '🥖' });
+            for (let i = 0; i < heartNum; i++) items.push({ type: 'heart', icon: '❤️' });
+
+            const positions = [
+                { top: '20%', left: '360px' },
+                { top: '25%', left: '820px' },
+                { top: '18%', left: '1260px' },
+                { top: '38%', left: '510px' },
+                { top: '32%', left: '1120px' },
+                { top: '24%', left: '1680px' }
+            ];
+
+            items.forEach((item, idx) => {
+                const pos = positions[idx % positions.length];
+                const el = document.createElement('button');
+                el.className = `collectible-item absolute w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white/95 border-3 ${
+                    item.type === 'bread' ? 'border-amber-400 shadow-[0_4px_15px_rgba(245,158,11,0.35)]' : 'border-rose-400 shadow-[0_4px_15px_rgba(244,63,94,0.35)]'
+                } flex items-center justify-center text-2xl sm:text-3xl animate-float z-20`;
+                el.style.top = pos.top;
+                el.style.left = pos.left;
+                el.innerHTML = item.icon;
+
+                el.onclick = (e) => {
+                    e.stopPropagation();
+                    playSound('collect');
+                    el.remove();
+                    if (item.type === 'bread') {
+                        state.breads++;
+                        state.stage1Collected.bread++;
+                        showToast("🥖 收集到剛出爐的善念麵包 +1");
+                    } else {
+                        state.hearts++;
+                        state.stage1Collected.heart++;
+                        state.hope += 8;
+                        showToast("❤️ 收集到溫暖愛心 +1");
+                    }
+                    updateHUD();
+                    checkStageProgress();
+                };
+
+                layer.appendChild(el);
+            });
+        }
+
+        // --- 檢查關卡進度 ---
+        function checkStageProgress() {
+            if (state.stage === 1) {
+                if (state.stage1Collected.bread >= 3 && state.stage1Collected.heart >= 3) {
+                    document.getElementById('mission-desc').innerHTML = 
+                        `道具收集完成！請轉向正北方點擊 <span class="text-rose-600 font-black underline">阿蒼</span> 開啟課文情境題！`;
+                }
+            }
+        }
+
+        // --- 互動：場景彩蛋題目 ---
+        let sideAnswered = { stick: false, tree: false };
+        function triggerSideHint(type) {
+            if (sideAnswered[type]) {
+                showToast("✨ 這個環繞線索已經完成探索囉！");
+                return;
+            }
+            const key = type === 'stick' ? 'sideStick' : 'sideTree';
+            openQuizDialog(key, () => {
+                sideAnswered[type] = true;
+                state.hearts++;
+                state.hope += 10;
+                updateHUD();
+                showToast("❤️ 回答正確！獲得額外善念愛心 +1");
+            });
+        }
+
+        // --- 互動：點擊麵包店老闆 ---
+        function interactBaker() {
+            playSound('click');
+            if (state.stage === 1) {
+                state.breads += 2;
+                state.hope += 10;
+                updateHUD();
+                document.getElementById('baker-bubble').textContent = "你吃吧！反正我烤了很多，沒關係的。";
+                showToast("👨‍🍳 老闆親切地多送了 2 個大麵包！");
+            } else if (state.stage === 2) {
+                openQuizDialog('stage2', () => {
+                    state.hearts += 3;
+                    state.hope += 20;
+                    updateHUD();
+                    startStage3();
+                });
+            } else if (state.stage === 3) {
+                document.getElementById('baker-bubble').textContent = "加油！我天天都在這裡等你來買麵包！";
+                showToast("👨‍🍳 麵包老闆露出了欣慰的笑容！");
+            }
+        }
+
+        // --- 互動：點擊阿蒼 ---
+        function interactAcang() {
+            playSound('click');
+            if (state.stage === 1) {
+                if (state.stage1Collected.bread < 3 || state.stage1Collected.heart < 3) {
+                    showToast(`請先左右環顧收集道具！還差 ${Math.max(0, 3 - state.stage1Collected.bread)} 個麵包與 ${Math.max(0, 3 - state.stage1Collected.heart)} 顆愛心`, true);
+                    return;
+                }
+                openQuizDialog('stage1', () => {
+                    startStage2();
+                });
+            } else if (state.stage === 2) {
+                openQuizDialog('stage2', () => {
+                    state.hearts += 3;
+                    state.hope += 20;
+                    updateHUD();
+                    startStage3();
+                });
+            } else if (state.stage === 3 && !state.stage3BreadGiven) {
+                openQuizDialog('stage3', () => {
+                    completeStage3();
+                });
+            }
+        }
+
+        // --- 進入第二關 ---
+        function startStage2() {
+            state.stage = 2;
+            updateHUD();
+
+            document.getElementById('mission-title').textContent = "【第二關：內心的抉擇】";
+            document.getElementById('mission-desc').innerHTML = 
+                `阿蒼正看著麵包猶豫不決…請點擊 <span class="text-rose-600 font-black underline">阿蒼</span> 或 <span class="text-amber-600 font-black underline">老闆</span> 回答第二關題目！`;
+            
+            document.getElementById('acang-bubble').textContent = "我應該乞討呢？還是乾脆用搶的？";
+            document.getElementById('acang-tag').textContent = "[點擊] 回答第二關題目";
+            document.getElementById('baker-tag').textContent = "[點擊] 遞出善念麵包";
+        }
+
+        // --- 進入第三關 ---
+        function startStage3() {
+            state.stage = 3;
+            updateHUD();
+
+            document.getElementById('mission-title').textContent = "【第三關：感恩與振作】";
+            document.getElementById('mission-desc').innerHTML = 
+                `阿蒼鬆開了木棍！請再次點擊 <span class="text-rose-600 font-black underline">阿蒼</span> 完成最終課文考驗！`;
+            
+            document.getElementById('acang-bubble').textContent = "老闆不但沒嫌棄我，還主動送麵包給我…好感動！";
+            document.getElementById('baker-bubble').textContent = "你吃吧！每天都可以過來拿喔！";
+            document.getElementById('acang-tag').textContent = "[點擊] 給予麵包並答題";
+        }
+
+        // --- 完成第三關並通關 ---
+        function completeStage3() {
+            if (state.breads > 0) state.breads--;
+            state.stage3BreadGiven = true;
+            state.hope = 100;
+            updateHUD();
+
+            document.getElementById('acang-face-sad').classList.add('hidden');
+            document.getElementById('acang-face-happy').classList.remove('hidden');
+            document.getElementById('acang-heart').classList.remove('hidden');
+            document.getElementById('hud-mouth').setAttribute('d', 'M42 66 Q50 75 58 66');
+            document.getElementById('acang-bubble').textContent = `謝謝${state.playerName}和老闆！我決定好好找份工作！`;
+            document.getElementById('acang-tag').textContent = "✨ 已振作精神";
+
+            playSound('success');
+            setTimeout(() => {
+                showModal(
+                    "🌳",
+                    `恭喜 ${state.playerName} 闖關成功！`,
+                    `「存善念、說善言、行善事。」\n\n感謝「${state.playerName}」透過 360° 溫馨探索與課文情境問答，陪伴阿蒼走出低潮、重拾對未來的希望！`,
+                    "重新體驗溫馨關卡",
+                    resetGame
+                );
+            }, 900);
+        }
+
+        // --- Modal 控制 ---
+        function showModal(icon, title, text, btnText, callback) {
+            const modal = document.getElementById('game-modal');
+            const nameBox = document.getElementById('name-input-box');
+            if (nameBox) nameBox.classList.add('hidden');
+            
+            document.getElementById('modal-icon').textContent = icon;
+            document.getElementById('modal-title').textContent = title;
+            document.getElementById('modal-text').innerText = text;
+            const btn = document.getElementById('modal-btn');
+            btn.textContent = btnText;
+            btn.onclick = () => {
+                playSound('click');
+                modal.classList.add('hidden');
+                if (callback) callback();
+            };
+            modal.classList.remove('hidden');
+        }
+
+        function startGame() {
+            const inputEl = document.getElementById('player-name-input');
+            const rawName = inputEl ? inputEl.value.trim() : "";
+            
+            if (!rawName) {
+                playSound('warn');
+                if (inputEl) {
+                    inputEl.focus();
+                    inputEl.classList.add('border-rose-500', 'bg-rose-50/40');
+                    setTimeout(() => inputEl.classList.remove('border-rose-500', 'bg-rose-50/40'), 1200);
+                }
+                showToast("✏️ 請先輸入你的姓名，再開始闖關喔！", true);
+                return;
+            }
+
+            state.playerName = rawName;
+            document.getElementById('hud-player-name').textContent = `✨ ${state.playerName}`;
+            document.getElementById('baker-bubble').textContent = `${state.playerName}你好！剛出爐的麵包要幫忙嗎？`;
+
+            playSound('success');
+            document.getElementById('game-modal').classList.add('hidden');
+            state.panX = -(850 - window.innerWidth / 2);
+            updatePanoramaPosition();
+            spawnCollectibles(3, 3);
+            showToast(`🌟 歡迎 ${state.playerName} 加入善念探索隊！`);
+        }
+
+        function resetGame() {
+            state.stage = 1;
+            state.hearts = 0;
+            state.breads = 0;
+            state.hope = 30;
+            state.stage1Collected = { bread: 0, heart: 0 };
+            state.stage3BreadGiven = false;
+            sideAnswered = { stick: false, tree: false };
+
+            document.getElementById('acang-face-sad').classList.remove('hidden');
+            document.getElementById('acang-face-happy').classList.add('hidden');
+            document.getElementById('acang-heart').classList.add('hidden');
+            document.getElementById('hud-mouth').setAttribute('d', 'M42 70 Q50 65 58 70');
+            document.getElementById('acang-bubble').textContent = "肚子好餓…我該怎麼辦？";
+            document.getElementById('acang-tag').textContent = "[點擊] 關心阿蒼";
+            document.getElementById('baker-bubble').textContent = `${state.playerName}你好！剛出爐的麵包要幫忙嗎？`;
+            document.getElementById('baker-tag').textContent = "[點擊] 與老闆對話";
+            document.getElementById('mission-title').textContent = "【第一關：環繞探索與溫飽】";
+            document.getElementById('mission-desc').innerHTML = `左右滑動畫面環顧四周！收集散落的 <span class="text-amber-600 underline decoration-amber-400">3個麵包</span> 與 <span class="text-rose-500 underline decoration-rose-300">3顆愛心</span>！`;
+
+            state.panX = -(850 - window.innerWidth / 2);
+            updatePanoramaPosition();
+            updateHUD();
+            spawnCollectibles(3, 3);
+        }
+
+        // --- 課文回顧彈窗 ---
+        function openStoryModal() {
+            playSound('click');
+            showModal(
+                "📖",
+                "課文原文《義・善念・三、麵包》",
+                "阿蒼在妻子過世後意志消沉，又餓又渴時受到麵包店老闆的無私幫助。老闆的善念化解了阿蒼心中的怨懟與貪念，讓阿蒼深受感動，決定振作起來找份工作，靠自己的力量回饋社會。\n\n核心精神：存善念、說善言、行善事。",
+                "返回溫馨探索",
+                null
+            );
+        }
+
+        // --- AR 截圖閃光效果 ---
+        function captureScreen() {
+            playSound('collect');
+            const flash = document.createElement('div');
+            flash.className = "fixed inset-0 bg-amber-50 z-50 pointer-events-none transition-opacity duration-500";
+            document.body.appendChild(flash);
+            setTimeout(() => { flash.style.opacity = '0'; }, 50);
+            setTimeout(() => { flash.remove(); }, 550);
+            showToast("📸 已拍下暖陽繪本紀念照！");
+        }
+
+        // 初始化頁面
+        window.onload = function() {
+            initPanoramaControls();
+            state.panX = -(850 - window.innerWidth / 2);
+            updatePanoramaPosition();
+            updateHUD();
+        };
+
+        window.addEventListener('resize', updatePanoramaPosition);
+    </script>
+</body>
+</html>
